@@ -4,5 +4,6 @@
   publish = "dist"
 
 # Optional environment: ensure Node version if you need a specific one
-[context.production.environment]
-  NODE_VERSION = "18"
+[build.environment]
+  # Use Node 20.x because Vite v7 requires Node >= 20.19
+  NODE_VERSION = "20.19.0"
