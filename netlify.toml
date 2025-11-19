@@ -1,0 +1,8 @@
+## Netlify configuration: build the Vite app and publish the `dist` folder
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Optional environment: ensure Node version if you need a specific one
+[context.production.environment]
+  NODE_VERSION = "18"
