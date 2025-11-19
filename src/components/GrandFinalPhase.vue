@@ -112,7 +112,7 @@
             :themes="themes"
             :champions="props.champions"
             :used-champions="usedChampionIds"
-            :disabled="bo3IsFinished"
+            :disabled="bo3IsFinished || !props.selectionEnabled"
             @set-winner="onSetWinner(gameMatch.id, $event as string)"
             @update-champions="
               (c1, c2) => onUpdateChampions(gameMatch.id, c1, c2)
@@ -170,6 +170,7 @@ interface Props {
   champions?: Champion[];
   playersData: Player[];
   allMatches: Match[];
+  selectionEnabled?: boolean;
 }
 
 interface Emits {

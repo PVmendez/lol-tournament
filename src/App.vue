@@ -26,6 +26,11 @@ const showSetupModal = ref(true);
 const showThemeManager = ref(false);
 // control panel desplegable (empieza cerrado)
 const showControlPanel = ref(false);
+// switch between bracket and grand final view
+const showGrandFinalView = ref(false);
+// flags to control when champion selection is allowed
+const matchesAssigned = ref(false);
+const themesAssigned = ref(false);
 const newThemeName = ref("");
 const newThemeDesc = ref("");
 const editedPlayerNames = ref<string[]>([]);
@@ -56,6 +61,12 @@ onMounted(async () => {
     phase.value = (saved as any).phase || 1;
     showSetupModal.value = false;
   }
+
+  // Si no hay estado guardado y el modal de setup está activo, prefill los nombres
+  if (!saved && showSetupModal.value && editedPlayerNames.value.length === 0) {
+    const defaults = TournamentUtils.createInitialPlayers();
+    editedPlayerNames.value = defaults.map((p) => p.name);
+  }
 });
 
 const playersMap = computed(() => {
@@ -79,20 +90,25 @@ const grandFinalMatch = computed(() => {
 
 const initTournament = () => {
   const newPlayers = TournamentUtils.createInitialPlayers();
-  editedPlayerNames.value = newPlayers.map((p) => p.name);
-  players.value = newPlayers;
-  matches.value = TournamentUtils.createInitialMatches(newPlayers);
+  // if there are no edited names (first time), prefill them
+  if (editedPlayerNames.value.length === 0) {
+    editedPlayerNames.value = newPlayers.map((p) => p.name);
+  }
+
+  // apply edited names (if any) when creating the players used by the tournament
+  players.value = newPlayers.map((p, i) => ({
+    ...p,
+    name: editedPlayerNames.value[i] || p.name,
+  }));
+
+  matches.value = TournamentUtils.createInitialMatches(players.value);
+  // fresh init: matches and themes are not yet assigned
+  matchesAssigned.value = false;
+  themesAssigned.value = false;
   currentRound.value = 1;
   phase.value = 1;
   saveTournamentState();
   showSetupModal.value = false;
-};
-
-const applyEditedNames = () => {
-  players.value = players.value.map((p, i) => ({
-    ...p,
-    name: editedPlayerNames.value[i] || p.name,
-  }));
 };
 
 const shuffleInitialMatches = () => {
@@ -100,6 +116,8 @@ const shuffleInitialMatches = () => {
     matches.value,
     players.value
   );
+  // mark that matches have been assigned
+  matchesAssigned.value = true;
   saveTournamentState();
   const grandFinal = matches.value.find((m) => m.id === "match-grand-final");
   if (grandFinal && grandFinal.player1 && grandFinal.player2) {
@@ -114,6 +132,8 @@ const assignRandomThemes = () => {
     themes.value,
     { force: true }
   );
+  // mark that themes have been assigned
+  themesAssigned.value = true;
   saveTournamentState();
 };
 
@@ -337,6 +357,9 @@ const loadTournamentState = () => {
     editedPlayerNames.value = players.value.map((p) => p.name);
     phase.value = (state as any).phase || 1;
     showSetupModal.value = false;
+    // infer whether matches and themes were already assigned in saved state
+    matchesAssigned.value = matches.value.some((m) => m.player1 && m.player2);
+    themesAssigned.value = matches.value.some((m) => !!m.theme);
   }
 };
 
@@ -353,7 +376,23 @@ const resetTournament = () => {
     currentRound.value = 1;
     phase.value = 1;
     showSetupModal.value = true;
+    matchesAssigned.value = false;
+    themesAssigned.value = false;
   }
+};
+
+// abrir modal de configuración para editar jugadores sin reiniciar
+const openSetup = () => {
+  if (players.value.length > 0) {
+    editedPlayerNames.value = players.value.map((p) => p.name);
+  } else {
+    editedPlayerNames.value = TournamentUtils.createInitialPlayers().map(
+      (p) => p.name
+    );
+  }
+  // close the control drawer when opening the modal
+  showControlPanel.value = false;
+  showSetupModal.value = true;
 };
 
 const exportBracket = () => {
@@ -402,6 +441,14 @@ watch(
     }
   },
   { deep: true }
+);
+
+// when tournament reaches phase 2 (grand final), show the grand final view by default
+watch(
+  () => phase.value,
+  (val) => {
+    if (val === 2) showGrandFinalView.value = true;
+  }
 );
 
 onMounted(() => {
@@ -504,13 +551,7 @@ onMounted(() => {
           </div>
 
           <div class="setup-actions">
-            <button
-              class="btn btn-primary"
-              @click="
-                applyEditedNames();
-                initTournament();
-              "
-            >
+            <button class="btn btn-primary" @click="initTournament">
               <CheckOutlined />
               <span>Comenzar Torneo</span>
             </button>
@@ -577,19 +618,37 @@ onMounted(() => {
               <i class="fa-solid fa-gear" aria-hidden="true"></i> Panel de
               Control
             </h2>
-            <button
-              class="btn btn-secondary control-toggle"
-              @click.stop="showControlPanel = !showControlPanel"
-              :title="showControlPanel ? 'Ocultar panel' : 'Mostrar panel'"
-            >
-              <i
-                :class="
-                  showControlPanel
-                    ? 'fa-solid fa-chevron-up'
-                    : 'fa-solid fa-chevron-down'
-                "
-              ></i>
-            </button>
+            <div class="control-actions">
+              <button
+                class="btn btn-secondary"
+                @click.stop="openSetup"
+                title="Reconfigurar jugadores"
+              >
+                <i class="fa-solid fa-user-edit"></i>
+              </button>
+
+              <button
+                class="btn btn-secondary"
+                @click.stop="showGrandFinalView = !showGrandFinalView"
+                :title="showGrandFinalView ? 'Ver Bracket' : 'Ver Gran Final'"
+              >
+                <i class="fa-solid fa-trophy"></i>
+              </button>
+
+              <button
+                class="btn btn-secondary control-toggle"
+                @click.stop="showControlPanel = !showControlPanel"
+                :title="showControlPanel ? 'Ocultar panel' : 'Mostrar panel'"
+              >
+                <i
+                  :class="
+                    showControlPanel
+                      ? 'fa-solid fa-chevron-up'
+                      : 'fa-solid fa-chevron-down'
+                  "
+                ></i>
+              </button>
+            </div>
           </div>
 
           <transition name="slide-fade">
@@ -610,6 +669,18 @@ onMounted(() => {
                 >
                   <i class="fa-solid fa-theater-masks" aria-hidden="true"></i>
                   <span>Sortear Temas</span>
+                </button>
+                <button
+                  class="btn btn-action"
+                  @click="showGrandFinalView = !showGrandFinalView"
+                  :title="
+                    showGrandFinalView ? 'Volver al Bracket' : 'Ver Gran Final'
+                  "
+                >
+                  <i class="fa-solid fa-trophy" aria-hidden="true"></i>
+                  <span>{{
+                    showGrandFinalView ? "Ver Bracket" : "Ver Gran Final"
+                  }}</span>
                 </button>
                 <button
                   class="btn btn-secondary"
@@ -634,14 +705,24 @@ onMounted(() => {
           <i class="fa-solid fa-gear"></i>
         </button>
 
-        <div class="main-grid" v-if="phase === 1">
+        <!-- botón flotante adicional para alternar entre Bracket y Gran Final -->
+        <button
+          v-if="!showControlPanel && isHomeRoute && !showSetupModal"
+          class="floating-trophy"
+          @click="showGrandFinalView = !showGrandFinalView"
+          :title="showGrandFinalView ? 'Ver Bracket' : 'Ver Gran Final'"
+        >
+          <i class="fa-solid fa-trophy"></i>
+        </button>
+        <div class="main-grid" v-if="!showGrandFinalView">
           <div class="bracket-section">
             <Bracket
               :matches="matches"
               :players="playersMap"
               :themes="themesMap"
               :champions="allChampions"
-              :phase="phase"
+              :selection-enabled="matchesAssigned && themesAssigned"
+              :phase="showGrandFinalView ? phase : 1"
               @set-winner="handleSetWinner"
               @update-champions="handleUpdateChampions"
             />
@@ -679,7 +760,7 @@ onMounted(() => {
         </div>
 
         <div
-          v-if="phase === 2 && grandFinalMatch"
+          v-if="showGrandFinalView && grandFinalMatch"
           class="grand-final-container"
         >
           <GrandFinalPhase
@@ -687,6 +768,7 @@ onMounted(() => {
             :players="playersMap"
             :themes="themesMap"
             :champions="allChampions"
+            :selection-enabled="matchesAssigned && themesAssigned"
             :players-data="players"
             :all-matches="matches"
             @set-winner="handleSetWinner"
@@ -1000,6 +1082,12 @@ onMounted(() => {
   cursor: pointer;
 }
 
+.control-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .control-toggle {
   padding: 8px 10px;
   border-radius: 6px;
@@ -1048,6 +1136,30 @@ onMounted(() => {
 }
 
 .floating-gear:hover {
+  transform: translateY(-3px);
+}
+
+/* botón flotante para alternar a la Gran Final / Bracket */
+.floating-trophy {
+  position: fixed;
+  right: 86px; /* sit a bit left of the gear */
+  bottom: 20px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px rgba(255, 165, 0, 0.15);
+  border: none;
+  cursor: pointer;
+  z-index: 60;
+  font-size: 18px;
+}
+
+.floating-trophy:hover {
   transform: translateY(-3px);
 }
 

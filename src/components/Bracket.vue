@@ -17,6 +17,7 @@
                 :themes="themes"
                 :champions="props.champions"
                 :used-champions="usedChampions()"
+                :disabled="!props.selectionEnabled"
                 @set-winner="onSetWinner(match.id, $event as string)"
                 @update-champions="
                   (c1, c2) => onUpdateChampions(match.id, c1, c2)
@@ -45,6 +46,7 @@
                 :themes="themes"
                 :champions="props.champions"
                 :used-champions="usedChampions()"
+                :disabled="!props.selectionEnabled"
                 @set-winner="onSetWinner(match.id, $event as string)"
                 @update-champions="
                   (c1, c2) => onUpdateChampions(match.id, c1, c2)
@@ -73,6 +75,7 @@
           :themes="themes"
           :champions="props.champions"
           :used-champions="usedChampions()"
+          :disabled="!props.selectionEnabled"
           @set-winner="onSetWinner(qualifierMatch!.id, $event as string)"
           @update-champions="
             (c1, c2) => onUpdateChampions(qualifierMatch!.id, c1, c2)
@@ -92,6 +95,7 @@
           :themes="themes"
           :champions="props.champions"
           :used-champions="usedChampions()"
+          :disabled="!props.selectionEnabled"
           @set-winner="onSetWinner(match.id, $event as string)"
           @update-champions="(c1, c2) => onUpdateChampions(match.id, c1, c2)"
         />
@@ -115,6 +119,7 @@ interface Props {
   players: Map<string, string>;
   themes: Map<string, string>;
   champions: Champion[];
+  selectionEnabled?: boolean;
   phase?: number;
 }
 
