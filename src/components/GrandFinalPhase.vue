@@ -113,7 +113,11 @@
             :champions="props.champions"
             :used-champions="usedChampionIds"
             :disabled="bo3IsFinished || !props.selectionEnabled"
+            :allow-any-champions="true"
+            :draft-picks="props.draftPicks"
+            :draft-picks-status="props.draftPicksStatus"
             @set-winner="onSetWinner(gameMatch.id, $event as string)"
+            @need-setup="onNeedSetup"
             @update-champions="
               (c1, c2) => onUpdateChampions(gameMatch.id, c1, c2)
             "
@@ -122,23 +126,8 @@
       </div>
     </div>
 
-    <div v-if="bo3IsFinished && bo3Winner" class="tournament-winner">
-      <div class="winner-crown">
-        <i class="fa-solid fa-crown" aria-hidden="true"></i>
-      </div>
-      <h2 class="winner-name">
-        ¡{{ getPlayerName(bo3Winner) }} Gana la Final!
-      </h2>
-      <div class="bo3-final-score">
-        Resultado: {{ bo3Score.player1Wins }} - {{ bo3Score.player2Wins }}
-      </div>
-      <div class="winner-trophy">
-        <i class="fa-solid fa-trophy" aria-hidden="true"></i>
-      </div>
-    </div>
-
     <div
-      v-else-if="
+      v-if="
         match.winner &&
         (!bo3Matches[0] || (!bo3Matches[0].player1 && !bo3Matches[0].player2))
       "
@@ -161,6 +150,7 @@
 import { computed, watch } from "vue";
 import { CrownOutlined } from "@ant-design/icons-vue";
 import MatchCard from "./MatchCard.vue";
+// FinalResults is shown as a separate page now via routing
 import type { Match, Champion, Player } from "../types/index";
 
 interface Props {
@@ -171,6 +161,8 @@ interface Props {
   playersData: Player[];
   allMatches: Match[];
   selectionEnabled?: boolean;
+  draftPicks?: Record<string, { id: string; used: boolean }[]>;
+  draftPicksStatus?: Record<string, { id: string; used: boolean }[]>;
 }
 
 interface Emits {
@@ -180,9 +172,13 @@ interface Emits {
     champion1: string | null,
     champion2: string | null
   ];
+  "need-setup": [matchId: string];
 }
 
+import { useRouter } from "vue-router";
+
 const props = defineProps<Props>();
+const router = useRouter();
 const emit = defineEmits<Emits>();
 
 const player1Stats = computed(() => {
@@ -255,8 +251,28 @@ const bo3Winner = computed(() => {
 watch(
   () => bo3Winner.value,
   (winner) => {
-    if (winner && !props.match.winner) {
-      emit("set-winner", "match-grand-final", winner);
+    if (!winner) return;
+
+    emit("set-winner", "match-grand-final", winner);
+
+    const current = router.currentRoute.value;
+    if (current && current.name === "Final") return;
+
+    const winnerName = getPlayerName(winner);
+    const winnerUsed =
+      winner === finalist1Id.value
+        ? player1ChampionsUsed.value
+        : player2ChampionsUsed.value;
+    try {
+      router.push({
+        name: "Final",
+        query: {
+          winnerName,
+          winnerUsed: JSON.stringify(winnerUsed || []),
+        },
+      });
+    } catch (e) {
+      // ignore navigation errors
     }
   }
 );
@@ -281,6 +297,10 @@ const onImageError = (event: Event) => {
 
 const onSetWinner = (matchId: string, playerId: string): void => {
   emit("set-winner", matchId, playerId);
+};
+
+const onNeedSetup = (matchId: string) => {
+  emit("need-setup", matchId);
 };
 
 const onUpdateChampions = (

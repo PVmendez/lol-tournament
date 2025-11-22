@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, nextTick } from "vue";
 import { championUsageStore } from "./stores/championUsage";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { CheckOutlined } from "@ant-design/icons-vue";
 import Bracket from "./components/Bracket.vue";
 import GrandFinalPhase from "./components/GrandFinalPhase.vue";
 import Statistics from "./components/Statistics.vue";
-import type { Player, Match, TournamentState, Champion } from "./types/index";
+import type { Player, Match, Champion } from "./types/index";
 import { TournamentUtils } from "./utils/tournament";
 import { storageUtils } from "./utils/storage";
 import { fetchAllChampions } from "./utils/championService";
 import { CHAMPIONS, DEFAULT_THEMES } from "./data/champions";
+import { draftStore } from "./stores/draftStore";
 
 const players = ref<Player[]>([]);
 const matches = ref<Match[]>([]);
@@ -23,17 +24,123 @@ const loadingChampions = ref(true);
 const championsError = ref<string | null>(null);
 
 const showSetupModal = ref(true);
-const showThemeManager = ref(false);
+// theme manager removed
 // control panel desplegable (empieza cerrado)
 const showControlPanel = ref(false);
+// prompt para iniciar el draft inmediatamente después de configurar nombres
+const showDraftPrompt = ref(false);
 // switch between bracket and grand final view
 const showGrandFinalView = ref(false);
+// tour to guide user through initial steps
+const showTour = ref(false);
+const tourSteps = [
+  {
+    title: "Sortear enfrentamientos",
+    description:
+      "Primero debes sortear los enfrentamientos para asignar jugadores a los matches.",
+    target: ".btn-shuffle",
+  },
+];
+const tourIndex = ref(0);
+const tourPos = ref({ top: 0, left: 0, width: 0, height: 0 });
+
+const updateTourPosition = async () => {
+  await nextTick();
+  const step = tourSteps[tourIndex.value];
+  if (!step) return;
+  const el = document.querySelector(step.target) as HTMLElement | null;
+  if (el) {
+    const r = el.getBoundingClientRect();
+    tourPos.value = {
+      top: r.top + window.scrollY,
+      left: r.left + window.scrollX,
+      width: r.width,
+      height: r.height,
+    };
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  } else {
+    tourPos.value = {
+      top: window.innerHeight / 2 + window.scrollY - 40,
+      left: window.innerWidth / 2 + window.scrollX - 160,
+      width: 320,
+      height: 40,
+    };
+  }
+};
+
+watch(showTour, (open) => {
+  if (open) {
+    tourIndex.value = 0;
+    updateTourPosition();
+  }
+});
+
+watch(tourIndex, () => updateTourPosition());
 // flags to control when champion selection is allowed
 const matchesAssigned = ref(false);
-const themesAssigned = ref(false);
-const newThemeName = ref("");
-const newThemeDesc = ref("");
+// theme inputs removed
 const editedPlayerNames = ref<string[]>([]);
+const draftPicks = draftStore.draftPicks;
+// Map of playerId -> [{ id: string, used: boolean }]
+const draftPicksStatus = computed(() => {
+  const raw = draftPicks.value || ({} as Record<string, string[]>);
+  const out: Record<string, { id: string; used: boolean }[]> = {};
+  for (const [pid, picks] of Object.entries(raw)) {
+    const player = players.value.find((p) => p.id === pid);
+    const usedSet = new Set<string>((player && player.championUsed) || []);
+    out[pid] = (picks || []).map((entry) => {
+      if (!entry) return { id: "", used: false };
+      // entry may be string id or object { id, used }
+      if (typeof entry === "string") {
+        return { id: entry, used: usedSet.has(entry) };
+      }
+      const id = (entry as any).id || (entry as any).name || "";
+      const usedFlag = !!((entry as any).used || usedSet.has(id));
+      return { id: String(id), used: usedFlag };
+    });
+  }
+  return out;
+});
+const draftIsCompleted = computed(() => draftStore.summary.value.completed);
+
+// Normalize existing players' championUsed entries (convert names to ids when possible)
+const normalizePlayersChampionUsed = () => {
+  if (!allChampions.value || allChampions.value.length === 0) return;
+  for (const p of players.value) {
+    if (!p) continue;
+    if (!Array.isArray(p.championUsed)) p.championUsed = [];
+    const updated: string[] = [];
+    for (const ch of p.championUsed || []) {
+      if (!ch) continue;
+      const found = allChampions.value.find(
+        (c) => c.id === ch || c.name === ch
+      );
+      if (found) updated.push(found.id);
+      else updated.push(ch.toLowerCase());
+    }
+    p.championUsed = Array.from(new Set(updated));
+  }
+};
+
+// Normalize match champion fields (champion1/champion2) to ids when possible
+const normalizeMatchesChampionIds = () => {
+  if (!allChampions.value || allChampions.value.length === 0) return;
+  for (const m of matches.value) {
+    if (!m) continue;
+    if (m.champion1) {
+      const found = allChampions.value.find(
+        (c) => c.id === m.champion1 || c.name === m.champion1
+      );
+      m.champion1 = found ? found.id : m.champion1.toLowerCase();
+    }
+    if (m.champion2) {
+      const found2 = allChampions.value.find(
+        (c) => c.id === m.champion2 || c.name === m.champion2
+      );
+      m.champion2 = found2 ? found2.id : m.champion2.toLowerCase();
+    }
+  }
+};
 
 onMounted(async () => {
   try {
@@ -60,7 +167,17 @@ onMounted(async () => {
     currentRound.value = saved.currentRound;
     phase.value = (saved as any).phase || 1;
     showSetupModal.value = false;
+    // load draft picks if present
+    if (saved.draft) {
+      draftStore.loadFrom(saved.draft);
+    }
   }
+
+  // normalize any legacy championUsed entries and matches champion fields (try to map names -> ids)
+  normalizePlayersChampionUsed();
+  normalizeMatchesChampionIds();
+  // ensure global used champion store is consistent with normalized matches
+  championUsageStore.syncFromMatches(matches.value);
 
   // Si no hay estado guardado y el modal de setup está activo, prefill los nombres
   if (!saved && showSetupModal.value && editedPlayerNames.value.length === 0) {
@@ -82,6 +199,7 @@ const themesMap = computed(() => {
 });
 
 const route = useRoute();
+const router = useRouter();
 const isHomeRoute = computed(() => route.path === "/");
 
 const grandFinalMatch = computed(() => {
@@ -102,13 +220,14 @@ const initTournament = () => {
   }));
 
   matches.value = TournamentUtils.createInitialMatches(players.value);
-  // fresh init: matches and themes are not yet assigned
+  // fresh init: matches are not yet assigned
   matchesAssigned.value = false;
-  themesAssigned.value = false;
   currentRound.value = 1;
   phase.value = 1;
   saveTournamentState();
   showSetupModal.value = false;
+  // mostrar prompt para iniciar draft después de configurar nombres
+  showDraftPrompt.value = true;
 };
 
 const shuffleInitialMatches = () => {
@@ -126,16 +245,7 @@ const shuffleInitialMatches = () => {
   }
 };
 
-const assignRandomThemes = () => {
-  matches.value = TournamentUtils.assignThemesToMatches(
-    matches.value,
-    themes.value,
-    { force: true }
-  );
-  // mark that themes have been assigned
-  themesAssigned.value = true;
-  saveTournamentState();
-};
+// assignRandomThemes removed (themes not used)
 
 const handleSetWinner = (matchId: string, winnerId: string) => {
   const matchIndex = matches.value.findIndex((m) => m.id === matchId);
@@ -198,6 +308,50 @@ const handleSetWinner = (matchId: string, winnerId: string) => {
   }
 
   saveTournamentState();
+
+  // If this affects the grand-final BO3, check if a player reached 2 wins and navigate to the Final page
+  try {
+    const grandFinal = matches.value.find((m) => m.id === "match-grand-final");
+    if (grandFinal && grandFinal.player1 && grandFinal.player2) {
+      const bo3Ids = [
+        "match-grand-final",
+        "match-grand-final-bo3-2",
+        "match-grand-final-bo3-3",
+      ];
+      const bo3Matches = matches.value.filter((m) => bo3Ids.includes(m.id));
+      const finalist1 = grandFinal.player1;
+      const finalist2 = grandFinal.player2;
+      let p1Wins = 0;
+      let p2Wins = 0;
+      for (const m of bo3Matches) {
+        if (m.status === "completed" && m.winner) {
+          if (m.winner === finalist1) p1Wins++;
+          if (m.winner === finalist2) p2Wins++;
+        }
+      }
+
+      const winnerId = p1Wins >= 2 ? finalist1 : p2Wins >= 2 ? finalist2 : null;
+      if (winnerId) {
+        const winnerPlayer = players.value.find((p) => p.id === winnerId);
+        const winnerName = winnerPlayer ? winnerPlayer.name : "";
+        const winnerUsed = winnerPlayer ? winnerPlayer.championUsed || [] : [];
+        const current = router.currentRoute.value;
+        if (!(current && current.name === "Final")) {
+          router
+            .push({
+              name: "Final",
+              query: {
+                winnerName,
+                winnerUsed: JSON.stringify(winnerUsed || []),
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+  } catch (e) {
+    // ignore routing errors
+  }
 };
 
 const movePlayerToNextMatch = (playerId: string, nextMatchId: string) => {
@@ -299,43 +453,81 @@ const handleUpdateChampions = (
   const match = matches.value.find((m) => m.id === matchId);
   if (!match) return;
 
-  if (match.player1 && champion1) {
-    match.champion1 = champion1;
+  // Helper: normalize an incoming champion value (could be id or name) to an id
+  const normalizeToId = (val: string | null) => {
+    if (!val) return null;
+    const found = allChampions.value.find(
+      (c) => c.id === val || c.name === val
+    );
+    if (found) return found.id;
+    // fallback: lowercased value (best-effort)
+    return val.toLowerCase();
+  };
+
+  const cid1 = normalizeToId(champion1);
+  const cid2 = normalizeToId(champion2);
+
+  if (match.player1 && cid1) {
+    match.champion1 = cid1;
     const player = players.value.find((p) => p.id === match.player1);
-    if (player && !player.championUsed.includes(champion1)) {
-      player.championUsed.push(champion1);
+    if (player) {
+      player.championUsed = player.championUsed || [];
+      if (!player.championUsed.includes(cid1)) {
+        player.championUsed.push(cid1);
+      }
     }
-    championUsageStore.markUsed(champion1);
+    championUsageStore.markUsed(cid1);
+    try {
+      // mark the draft pick as used if present
+      if (
+        draftStore &&
+        typeof (draftStore as any).markPickUsed === "function"
+      ) {
+        (draftStore as any).markPickUsed(match.player1, cid1);
+      }
+    } catch (e) {
+      // ignore
+    }
   }
 
-  if (match.player2 && champion2) {
-    match.champion2 = champion2;
+  if (match.player2 && cid2) {
+    match.champion2 = cid2;
     const player = players.value.find((p) => p.id === match.player2);
-    if (player && !player.championUsed.includes(champion2)) {
-      player.championUsed.push(champion2);
+    if (player) {
+      player.championUsed = player.championUsed || [];
+      if (!player.championUsed.includes(cid2)) {
+        player.championUsed.push(cid2);
+      }
     }
-    championUsageStore.markUsed(champion2);
+    championUsageStore.markUsed(cid2);
+    try {
+      if (
+        draftStore &&
+        typeof (draftStore as any).markPickUsed === "function"
+      ) {
+        (draftStore as any).markPickUsed(match.player2, cid2);
+      }
+    } catch (e) {
+      // ignore
+    }
   }
 
   match.status = "in-progress";
   saveTournamentState();
 };
 
-const addCustomTheme = () => {
-  if (newThemeName.value.trim()) {
-    themes.value.push({
-      id: `custom-${Date.now()}`,
-      name: newThemeName.value,
-      description: newThemeDesc.value,
-    });
-    newThemeName.value = "";
-    newThemeDesc.value = "";
-    saveTournamentState();
-  }
+const handleNeedSetup = (_matchId: string) => {
+  // Open the tour and reset to the first step so the user sees required setup actions
+  tourIndex.value = 0;
+  showTour.value = true;
+  // attempt to position immediately (watchers also update position)
+  updateTourPosition();
 };
 
+// addCustomTheme removed (themes not used)
+
 const saveTournamentState = () => {
-  const state: TournamentState = {
+  const state: any = {
     players: players.value,
     matches: matches.value,
     themes: themes.value,
@@ -344,6 +536,19 @@ const saveTournamentState = () => {
     phase: phase.value,
     startTime: Date.now(),
   };
+  try {
+    // include draft state if available
+    if (draftStore && (draftStore as any).state) {
+      state.draft = {
+        players: (draftStore as any).state.players,
+        currentRound: (draftStore as any).state.currentRound,
+        currentPickIndex: (draftStore as any).state.currentPickIndex,
+        completed: (draftStore as any).state.completed,
+      };
+    }
+  } catch (e) {
+    // ignore
+  }
   storageUtils.saveTournament(state);
 };
 
@@ -357,9 +562,10 @@ const loadTournamentState = () => {
     editedPlayerNames.value = players.value.map((p) => p.name);
     phase.value = (state as any).phase || 1;
     showSetupModal.value = false;
-    // infer whether matches and themes were already assigned in saved state
+    // infer whether matches were already assigned in saved state
     matchesAssigned.value = matches.value.some((m) => m.player1 && m.player2);
-    themesAssigned.value = matches.value.some((m) => !!m.theme);
+    // update draft store from saved state
+    if (state.draft) draftStore.loadFrom(state.draft);
   }
 };
 
@@ -377,7 +583,19 @@ const resetTournament = () => {
     phase.value = 1;
     showSetupModal.value = true;
     matchesAssigned.value = false;
-    themesAssigned.value = false;
+    // clear draft store and used champions store
+    try {
+      if (draftStore && typeof (draftStore as any).resetDraft === "function") {
+        (draftStore as any).resetDraft();
+      }
+    } catch (e) {
+      // ignore
+    }
+    try {
+      championUsageStore.usedChampionIds.value = [];
+    } catch (e) {
+      // ignore
+    }
   }
 };
 
@@ -510,17 +728,62 @@ onMounted(() => {
             <span class="visually-hidden">Inicio</span>
           </router-link>
 
-          <button
-            class="btn btn-theme"
-            @click="showThemeManager = !showThemeManager"
-            title="Gestionar temas"
-          >
-            <i class="fa-solid fa-palette"></i>
-            <span class="visually-hidden">Temas</span>
-          </button>
+          <!-- themes UI removed -->
         </div>
       </div>
     </header>
+
+    <!-- Lightweight built-in tour -->
+    <div
+      v-if="isHomeRoute && showTour"
+      class="tour-overlay"
+      @click="showTour = false"
+    ></div>
+    <div v-if="isHomeRoute && showTour">
+      <div
+        class="tour-highlight"
+        :style="{
+          top: tourPos.top + 'px',
+          left: tourPos.left + 'px',
+          width: tourPos.width + 'px',
+          height: tourPos.height + 'px',
+        }"
+      ></div>
+
+      <div
+        class="tour-tooltip"
+        :style="{
+          top: tourPos.top + tourPos.height + 12 + 'px',
+          left: tourPos.left + 'px',
+        }"
+      >
+        <h3>{{ tourSteps[tourIndex]?.title }}</h3>
+        <div class="tour-desc">{{ tourSteps[tourIndex]?.description }}</div>
+        <div class="tour-controls">
+          <button
+            class="btn btn-secondary"
+            @click="
+              {
+                if (tourIndex > 0) tourIndex--;
+              }
+            "
+          >
+            Anterior
+          </button>
+          <button
+            class="btn btn-primary"
+            @click="
+              {
+                if (tourIndex < tourSteps.length - 1) tourIndex++;
+                else showTour = false;
+              }
+            "
+          >
+            {{ tourIndex < tourSteps.length - 1 ? "Siguiente" : "Cerrar" }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <template v-if="isHomeRoute">
       <div
@@ -551,7 +814,10 @@ onMounted(() => {
           </div>
 
           <div class="setup-actions">
-            <button class="btn btn-primary" @click="initTournament">
+            <button
+              class="btn btn-primary btn-start-tournament"
+              @click="initTournament"
+            >
               <CheckOutlined />
               <span>Comenzar Torneo</span>
             </button>
@@ -559,54 +825,34 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Prompt para iniciar draft inmediatamente después de configurar nombres -->
       <div
-        v-if="showThemeManager"
+        v-if="showDraftPrompt"
         class="modal-overlay"
-        @click.self="showThemeManager = false"
+        @click.self="showDraftPrompt = false"
       >
         <div class="modal-dialog">
-          <h2>Gestionar Temas</h2>
-
-          <div class="setup-section">
-            <h3>Temas Actuales</h3>
-            <div class="themes-list">
-              <div v-for="theme in themes" :key="theme.id" class="theme-item">
-                <div>
-                  <strong>{{ theme.name }}</strong>
-                  <p>{{ theme.description }}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="setup-section">
-            <h3>Agregar Nuevo Tema</h3>
-            <div class="add-theme-form">
-              <input
-                v-model="newThemeName"
-                type="text"
-                class="input-field"
-                placeholder="Nombre del tema"
-              />
-              <input
-                v-model="newThemeDesc"
-                type="text"
-                class="input-field"
-                placeholder="Descripción"
-              />
-              <button class="btn btn-primary" @click="addCustomTheme">
-                Agregar Tema
-              </button>
-            </div>
-          </div>
-
+          <h2>¿Iniciar Draft de Campeones?</h2>
+          <p>
+            Has configurado los nombres. Ahora puedes iniciar el draft de 80
+            picks (10 por jugador). ¿Quieres empezar ahora?
+          </p>
           <div class="setup-actions">
-            <button class="btn btn-primary" @click="showThemeManager = false">
-              Cerrar
+            <router-link
+              to="/draft"
+              class="btn btn-primary"
+              @click="showDraftPrompt = false"
+            >
+              Ir al Draft
+            </router-link>
+            <button class="btn btn-secondary" @click="showDraftPrompt = false">
+              Más tarde
             </button>
           </div>
         </div>
       </div>
+
+      <!-- theme manager removed -->
 
       <main class="main-content" v-if="!showSetupModal && isHomeRoute">
         <div v-show="showControlPanel" class="control-panel control-drawer">
@@ -634,6 +880,13 @@ onMounted(() => {
               >
                 <i class="fa-solid fa-trophy"></i>
               </button>
+              <button
+                class="btn btn-secondary"
+                @click.stop="showTour = true"
+                title="Mostrar guía"
+              >
+                <i class="fa-solid fa-circle-question"></i>
+              </button>
 
               <button
                 class="btn btn-secondary control-toggle"
@@ -655,21 +908,14 @@ onMounted(() => {
             <div v-show="showControlPanel" class="control-body">
               <div class="control-buttons">
                 <button
-                  class="btn btn-action"
+                  class="btn btn-action btn-shuffle"
                   @click="shuffleInitialMatches"
                   title="Sortear enfrentamientos"
                 >
                   <i class="fa-solid fa-dice" aria-hidden="true"></i>
                   <span>Sortear Enfrentamientos</span>
                 </button>
-                <button
-                  class="btn btn-action"
-                  @click="assignRandomThemes"
-                  title="Asignar temas aleatorios"
-                >
-                  <i class="fa-solid fa-theater-masks" aria-hidden="true"></i>
-                  <span>Sortear Temas</span>
-                </button>
+                <!-- themes button removed -->
                 <button
                   class="btn btn-action"
                   @click="showGrandFinalView = !showGrandFinalView"
@@ -682,14 +928,7 @@ onMounted(() => {
                     showGrandFinalView ? "Ver Bracket" : "Ver Gran Final"
                   }}</span>
                 </button>
-                <button
-                  class="btn btn-secondary"
-                  @click="showThemeManager = !showThemeManager"
-                  title="Gestionar temas"
-                >
-                  <i class="fa-solid fa-edit" aria-hidden="true"></i>
-                  <span>Personalizar Temas</span>
-                </button>
+                <!-- personalizar temas removed -->
               </div>
             </div>
           </transition>
@@ -721,10 +960,13 @@ onMounted(() => {
               :players="playersMap"
               :themes="themesMap"
               :champions="allChampions"
-              :selection-enabled="matchesAssigned && themesAssigned"
+              :selection-enabled="matchesAssigned && draftIsCompleted"
+              :draft-picks="draftPicks"
+              :draft-picks-status="draftPicksStatus"
               :phase="showGrandFinalView ? phase : 1"
               @set-winner="handleSetWinner"
               @update-champions="handleUpdateChampions"
+              @need-setup="handleNeedSetup"
             />
           </div>
 
@@ -768,11 +1010,14 @@ onMounted(() => {
             :players="playersMap"
             :themes="themesMap"
             :champions="allChampions"
-            :selection-enabled="matchesAssigned && themesAssigned"
+            :selection-enabled="matchesAssigned && draftIsCompleted"
+            :draft-picks="draftPicks"
+            :draft-picks-status="draftPicksStatus"
             :players-data="players"
             :all-matches="matches"
             @set-winner="handleSetWinner"
             @update-champions="handleUpdateChampions"
+            @need-setup="handleNeedSetup"
           />
         </div>
       </main>
@@ -1322,5 +1567,71 @@ onMounted(() => {
     padding: 6px 10px;
     font-size: 0.75em;
   }
+}
+
+/* Tour styles */
+.tour-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 120;
+}
+.tour-highlight {
+  position: absolute;
+  z-index: 121;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), 0 4px 24px rgba(0, 0, 0, 0.6);
+  border: 2px solid var(--primary);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.tour-tooltip {
+  position: absolute;
+  z-index: 122;
+  width: 320px;
+  background: linear-gradient(135deg, #0a1428 0%, #0f2438 100%);
+  border: 2px solid var(--primary);
+  color: var(--text);
+  padding: 12px;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(10, 143, 255, 0.2);
+}
+.tour-tooltip h3 {
+  margin: 0 0 8px 0;
+  color: var(--primary-light);
+}
+.tour-desc {
+  font-size: 0.95em;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.tour-controls {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* Tone down topbar/header buttons specifically so they are less attention-grabbing */
+.header-actions .btn {
+  border-width: 1px;
+  background: transparent; /* no filled background */
+  color: var(--text-muted);
+  border-color: rgba(255, 255, 255, 0.06);
+  font-weight: 600;
+  box-shadow: none;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.header-actions .btn:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  transform: none; /* remove lift */
+  box-shadow: none; /* remove glow */
+}
+
+.header-actions .btn i {
+  opacity: 0.95;
 }
 </style>

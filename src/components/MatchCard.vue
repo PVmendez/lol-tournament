@@ -9,12 +9,6 @@
       </span>
       <span class="match-status">{{ statusLabel }}</span>
     </div>
-
-    <div v-if="match.theme" class="theme-badge">
-      <i class="fa-solid fa-theater-masks" aria-hidden="true"></i>
-      <span> {{ getThemeName(match.theme) }}</span>
-    </div>
-
     <div
       class="player-slot"
       :class="{ winner: match.winner === match.player1 }"
@@ -107,7 +101,8 @@
     <button
       v-if="match.player1 || match.player2"
       class="btn btn-edit"
-      :disabled="props.disabled"
+      :class="{ disabled: props.disabled }"
+      :aria-disabled="props.disabled"
       @click.stop="openChampionModal"
       title="Seleccionar campeones"
     >
@@ -139,14 +134,15 @@
               <label class="player-label">{{
                 getPlayerName(match.player1)
               }}</label>
+
               <div v-if="showSelector1">
                 <ChampionSelector
                   :champions="props.champions || []"
                   :used-champions="usedChampionIds"
                   :disabled-champions="disabledForSelector1"
                   :compact="true"
-                  :theme-filter="match.theme"
                   :lock-filters="true"
+                  :allowed-champion-ids="allowedChampionIdsForPlayer1"
                   @select-champion="onSelectChampion1"
                 />
               </div>
@@ -177,14 +173,15 @@
               <label class="player-label">{{
                 getPlayerName(match.player2)
               }}</label>
+
               <div v-if="showSelector2">
                 <ChampionSelector
                   :champions="props.champions || []"
                   :used-champions="usedChampionIds"
                   :disabled-champions="disabledForSelector2"
                   :compact="true"
-                  :theme-filter="match.theme"
                   :lock-filters="true"
+                  :allowed-champion-ids="allowedChampionIdsForPlayer2"
                   @select-champion="onSelectChampion2"
                 />
               </div>
@@ -231,11 +228,15 @@ interface Props {
   champions?: Champion[];
   usedChampions?: string[];
   disabled?: boolean;
+  draftPicks?: Record<string, { id: string; used: boolean }[]>;
+  draftPicksStatus?: Record<string, { id: string; used: boolean }[]>;
+  allowAnyChampions?: boolean;
 }
 
 interface Emits {
   "set-winner": [playerId: string];
   "update-champions": [champion1: string | null, champion2: string | null];
+  "need-setup": [matchId: string];
 }
 
 const props = defineProps<Props>();
@@ -290,6 +291,16 @@ const onSelectChampion2 = (c: Champion) => {
 
 const disabledForSelector1 = computed(() => {
   const set = new Set<string>(usedChampionIds.value || []);
+  // Add per-player used picks unless this match allows any champions (final)
+  if (!props.allowAnyChampions) {
+    const _picks1 =
+      props.match.player1 && props.draftPicksStatus
+        ? props.draftPicksStatus[props.match.player1] || []
+        : [];
+    for (const p of _picks1) {
+      if (p && p.used) set.add(p.id);
+    }
+  }
   const otherVal = editedChampion2.value || props.match.champion2;
   const otherChamp = getChampionByNameOrId(otherVal);
   if (otherChamp && otherChamp.id) set.add(otherChamp.id);
@@ -301,6 +312,16 @@ const disabledForSelector1 = computed(() => {
 
 const disabledForSelector2 = computed(() => {
   const set = new Set<string>(usedChampionIds.value || []);
+  // Add per-player used picks unless this match allows any champions (final)
+  if (!props.allowAnyChampions) {
+    const _picks2 =
+      props.match.player2 && props.draftPicksStatus
+        ? props.draftPicksStatus[props.match.player2] || []
+        : [];
+    for (const p of _picks2) {
+      if (p && p.used) set.add(p.id);
+    }
+  }
   const otherVal = editedChampion1.value || props.match.champion1;
   const otherChamp = getChampionByNameOrId(otherVal);
   if (otherChamp && otherChamp.id) set.add(otherChamp.id);
@@ -308,6 +329,20 @@ const disabledForSelector2 = computed(() => {
   const selfChamp = getChampionByNameOrId(selfVal);
   if (selfChamp && selfChamp.id) set.delete(selfChamp.id);
   return Array.from(set);
+});
+
+const allowedChampionIdsForPlayer1 = computed<string[] | undefined>(() => {
+  if (props.allowAnyChampions) return undefined;
+  if (!props.match.player1) return [];
+  const picks = props.draftPicksStatus?.[props.match.player1] || [];
+  return (picks || []).map((p) => p.id);
+});
+
+const allowedChampionIdsForPlayer2 = computed<string[] | undefined>(() => {
+  if (props.allowAnyChampions) return undefined;
+  if (!props.match.player2) return [];
+  const picks = props.draftPicksStatus?.[props.match.player2] || [];
+  return (picks || []).map((p) => p.id);
 });
 
 const statusLabel = computed(() => {
@@ -340,10 +375,6 @@ const getPlayerName = (playerId: string | null): string => {
   return props.players.get(playerId) || "Desconocido";
 };
 
-const getThemeName = (themeId: string): string => {
-  return props.themes.get(themeId) || "Sin tema";
-};
-
 const getChampionByNameOrId = (val: string | null) => {
   if (!val) return null;
   return (
@@ -371,6 +402,10 @@ const saveChampions = () => {
 };
 
 const openChampionModal = () => {
+  if (props.disabled) {
+    emit("need-setup", props.match.id);
+    return;
+  }
   editedChampion1.value = props.match.champion1 || "";
   editedChampion2.value = props.match.champion2 || "";
   showChampionModal.value = true;
@@ -539,6 +574,11 @@ const closeChampionModal = () => {
   border-color: #ffa500;
   color: #ffa500;
   margin-top: 8px;
+}
+
+.btn-edit.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .btn-edit:hover {

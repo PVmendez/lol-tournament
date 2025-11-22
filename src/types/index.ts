@@ -68,4 +68,10 @@ export interface TournamentState {
   finished: boolean;
   phase?: number;
   startTime: number;
+  draft?: {
+    order: string[];
+    currentPickIndex: number;
+    picks: Record<string, string[]>;
+    completed: boolean;
+  };
 }

@@ -18,7 +18,10 @@
                 :champions="props.champions"
                 :used-champions="usedChampions()"
                 :disabled="!props.selectionEnabled"
+                :draft-picks="props.draftPicks"
+                :draft-picks-status="props.draftPicksStatus"
                 @set-winner="onSetWinner(match.id, $event as string)"
+                @need-setup="onNeedSetup"
                 @update-champions="
                   (c1, c2) => onUpdateChampions(match.id, c1, c2)
                 "
@@ -47,7 +50,10 @@
                 :champions="props.champions"
                 :used-champions="usedChampions()"
                 :disabled="!props.selectionEnabled"
+                :draft-picks="props.draftPicks"
+                :draft-picks-status="props.draftPicksStatus"
                 @set-winner="onSetWinner(match.id, $event as string)"
+                @need-setup="onNeedSetup"
                 @update-champions="
                   (c1, c2) => onUpdateChampions(match.id, c1, c2)
                 "
@@ -76,7 +82,10 @@
           :champions="props.champions"
           :used-champions="usedChampions()"
           :disabled="!props.selectionEnabled"
+          :draft-picks="props.draftPicks"
+          :draft-picks-status="props.draftPicksStatus"
           @set-winner="onSetWinner(qualifierMatch!.id, $event as string)"
+          @need-setup="onNeedSetup"
           @update-champions="
             (c1, c2) => onUpdateChampions(qualifierMatch!.id, c1, c2)
           "
@@ -96,7 +105,11 @@
           :champions="props.champions"
           :used-champions="usedChampions()"
           :disabled="!props.selectionEnabled"
+          :draft-picks="props.draftPicks"
+          :draft-picks-status="props.draftPicksStatus"
+          :allow-any-champions="true"
           @set-winner="onSetWinner(match.id, $event as string)"
+          @need-setup="onNeedSetup"
           @update-champions="(c1, c2) => onUpdateChampions(match.id, c1, c2)"
         />
       </div>
@@ -120,6 +133,8 @@ interface Props {
   themes: Map<string, string>;
   champions: Champion[];
   selectionEnabled?: boolean;
+  draftPicks?: Record<string, { id: string; used: boolean }[]>;
+  draftPicksStatus?: Record<string, { id: string; used: boolean }[]>;
   phase?: number;
 }
 
@@ -130,6 +145,7 @@ interface Emits {
     champion1: string | null,
     champion2: string | null
   ];
+  "need-setup": [matchId: string];
 }
 
 const props = defineProps<Props>();
@@ -151,6 +167,7 @@ const getMatchesByRoundAndBracket = (
 const usedChampions = (): string[] => {
   const set = new Set<string>();
   for (const m of props.matches) {
+    if (!m) continue;
     if (m.champion1) set.add(m.champion1);
     if (m.champion2) set.add(m.champion2);
   }
@@ -159,6 +176,10 @@ const usedChampions = (): string[] => {
 
 const onSetWinner = (matchId: string, playerId: string): void => {
   emit("set-winner", matchId, playerId);
+};
+
+const onNeedSetup = (matchId: string) => {
+  emit("need-setup", matchId);
 };
 
 const onUpdateChampions = (

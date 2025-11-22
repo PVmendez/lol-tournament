@@ -49,8 +49,8 @@
         <div class="no-results-text">
           <i class="fa-solid fa-circle-exclamation"></i>
           <span>
-            No hay campeones que coincidan con el tema seleccionado. Comprueba
-            el tema o cambia a 'Libre'.
+            No hay campeones disponibles para este jugador. Asegúrate de que el
+            draft haya finalizado o que el jugador tenga picks.
           </span>
         </div>
       </div>
@@ -62,7 +62,11 @@
           class="champion-item"
           :class="{ disabled: isChampionUsed(champion.id) }"
           @click="selectChampion(champion)"
-          :title="`${champion.name} - ${champion.tags.join(', ')}`"
+          :title="
+            isChampionUsed(champion.id)
+              ? ''
+              : `${champion.name} - ${champion.tags.join(', ')}`
+          "
         >
           <div class="champion-image-container">
             <img
@@ -97,7 +101,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { fetchAllChampions } from "../utils/championService";
-import { DEFAULT_THEMES } from "../data/champions";
 import type { Champion } from "../types/index";
 
 const loading = ref(true);
@@ -108,14 +111,18 @@ interface Props {
   champions: Champion[];
   usedChampions: string[];
   compact?: boolean;
+  // themeFilter removed: selector will not filter by themes anymore
   themeFilter?: string | null;
   lockFilters?: boolean;
   disabledChampions?: string[];
   hideDisabled?: boolean;
+  allowedChampionIds?: string[];
+  allowToggleUsed?: boolean;
 }
 
 interface Emits {
   "select-champion": [champion: Champion];
+  "toggle-used": [champion: Champion];
 }
 
 const props = defineProps<Props>();
@@ -147,9 +154,12 @@ const champions = computed(() => {
 });
 
 const disabledSet = computed(() => {
-  const s = new Set<string>(props.usedChampions || []);
+  // Normalize all ids to lowercase so comparisons are case-insensitive
+  const s = new Set<string>(
+    (props.usedChampions || []).map((x) => (x || "").toLowerCase())
+  );
   if (props.disabledChampions) {
-    props.disabledChampions.forEach((d) => s.add(d));
+    props.disabledChampions.forEach((d) => s.add((d || "").toLowerCase()));
   }
   return s;
 });
@@ -176,14 +186,16 @@ const roles = computed(() => {
 
 const filteredChampions = computed(() => {
   const q = (searchQuery.value || "").trim().toLowerCase();
-  return champions.value.filter((c: Champion) => {
-    if (props.hideDisabled !== false && disabledSet.value.has(c.id))
-      return false;
+  const allowedSet =
+    props.allowedChampionIds && props.allowedChampionIds.length > 0
+      ? new Set(props.allowedChampionIds.map((a) => (a || "").toLowerCase()))
+      : null;
 
-    if (props.themeFilter && props.themeFilter !== "theme-libre") {
-      const allowed = themeIdToTags(props.themeFilter);
-      if (!allowed.some((tag) => c.tags.includes(tag))) return false;
-    }
+  return champions.value.filter((c: Champion) => {
+    const cid = (c.id || "").toLowerCase();
+    if (props.hideDisabled === true && disabledSet.value.has(cid)) return false;
+
+    if (allowedSet && !allowedSet.has(cid)) return false;
 
     if (
       selectedRole.value &&
@@ -196,49 +208,18 @@ const filteredChampions = computed(() => {
   });
 });
 
-const themeIdToTags = (themeIdOrName: string): string[] => {
-  if (!themeIdOrName) return [];
-  const needle = themeIdOrName.toString().toLowerCase();
-
-  const found = DEFAULT_THEMES.find(
-    (t) => t.id.toLowerCase() === needle || t.name.toLowerCase() === needle
-  );
-
-  const id = found ? found.id : themeIdOrName;
-
-  switch (id) {
-    case "theme-duelistas":
-      return ["Fighter"];
-    case "theme-magos":
-      return ["Mage"];
-    case "theme-adcs":
-      return ["ADC"];
-    case "theme-asesinos":
-      return ["Assassin"];
-    case "theme-tanques":
-      return ["Tank"];
-    case "theme-libre":
-      return [];
-    default:
-      const kw = id.toLowerCase();
-      if (kw.includes("mago") || kw.includes("mage")) return ["Mage"];
-      if (kw.includes("adc")) return ["ADC"];
-      if (kw.includes("duel") || kw.includes("duelista")) return ["Fighter"];
-      if (kw.includes("asesin") || kw.includes("assassin")) return ["Assassin"];
-      if (kw.includes("tanque") || kw.includes("tank")) return ["Tank"];
-      console.warn("ChampionSelector: unknown theme filter:", themeIdOrName);
-      return [];
-  }
-};
-
 const isChampionUsed = (championId: string): boolean => {
-  return disabledSet.value.has(championId);
+  return disabledSet.value.has((championId || "").toLowerCase());
 };
 
 const selectChampion = (champion: Champion) => {
-  if (!isChampionUsed(champion.id)) {
-    emit("select-champion", champion);
+  if (isChampionUsed(champion.id)) {
+    if (props.allowToggleUsed) {
+      emit("toggle-used", champion);
+    }
+    return;
   }
+  emit("select-champion", champion);
 };
 
 const onImageError = (event: Event) => {
@@ -413,8 +394,8 @@ const onImageError = (event: Event) => {
 .champion-item:hover:not(.disabled) {
   border-color: #0fb9ff;
   background: linear-gradient(135deg, #0a3a5c 0%, #051a28 100%);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(10, 185, 255, 0.4);
+  transform: none;
+  box-shadow: 0 4px 8px rgba(10, 185, 255, 0.25);
 }
 
 .champion-item.disabled {
@@ -422,6 +403,7 @@ const onImageError = (event: Event) => {
   border-color: #555;
   background: #0a1428;
   cursor: not-allowed;
+  pointer-events: auto;
 }
 
 .champion-image-container {

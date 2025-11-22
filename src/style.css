@@ -11,6 +11,16 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Theme variables used across components */
+  --primary: #0a8fff;
+  --primary-light: #0fb9ff;
+  --secondary: #ffa500;
+  --danger: #dc3545;
+  --dark: #010a13;
+  --dark-light: #0a1428;
+  --text: #f0f0f0;
+  --text-muted: #888;
+  --success: #28a745;
 }
 
 * {
@@ -32,6 +42,127 @@ body,
 #app {
   width: 100%;
   height: 100%;
+}
+
+/* Global button styles */
+button,
+.btn {
+  font-family: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 0.56rem 0.9rem;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  transition: opacity 120ms ease, box-shadow 160ms ease;
+  user-select: none;
+}
+
+button:disabled,
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-primary {
+  /* flatter, less attention-grabbing primary */
+  background: rgba(10, 140, 255, 0.08);
+  color: var(--text);
+  border: 1px solid rgba(10, 140, 255, 0.14);
+  box-shadow: none;
+}
+.btn-primary:hover:not(:disabled) {
+  background: rgba(10, 140, 255, 0.12);
+  box-shadow: none;
+}
+
+.btn-secondary {
+  background: rgba(255, 165, 0, 0.06);
+  color: var(--text);
+  border: 1px solid rgba(255, 165, 0, 0.12);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 165, 0, 0.09);
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px dashed rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.small {
+  padding: 6px 8px !important;
+  border-radius: 8px !important;
+  font-size: 0.85rem !important;
+  font-weight: 800 !important;
+}
+
+/* modal close small override */
+.modal-close.small {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-weight: 800;
+  padding: 6px 8px;
+}
+
+/* focus styles */
+button:focus-visible,
+.btn:focus-visible {
+  outline: 3px solid rgba(10, 140, 255, 0.16);
+  outline-offset: 2px;
+}
+
+/* utility for control groups (keeps existing .control-buttons behavior) */
+.control-buttons button {
+  margin-right: 8px;
+}
+
+/* Map existing button classes to the new visual system */
+.confirm-btn,
+.start-btn {
+  font-family: inherit;
+  color: var(--text);
+  background: rgba(10, 140, 255, 0.08);
+  border: 1px solid rgba(10, 140, 255, 0.12);
+  box-shadow: none;
+  padding: 0.8rem 1.1rem;
+  border-radius: 12px;
+  font-weight: 700;
+}
+.confirm-btn:hover:not(:disabled),
+.start-btn:hover:not(:disabled) {
+  background: rgba(10, 140, 255, 0.12);
+}
+
+.cancel-btn,
+.clear-btn {
+  font-family: inherit;
+  background: transparent;
+  border: 1px dashed rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.clear-btn {
+  font-size: 0.9rem;
+}
+.nav-btn {
+  background: transparent;
+  border: none;
+  color: var(--primary);
+  font-size: 1.1rem;
+  padding: 6px 10px;
+}
+.btn-primary[disabled] {
+  opacity: 0.5;
 }
 
 #app {

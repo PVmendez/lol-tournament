@@ -5,7 +5,9 @@
         :champions="allChampions"
         :usedChampions="allUsedChampions"
         :hideDisabled="false"
+        :allow-toggle-used="true"
         @select-champion="onSelect"
+        @toggle-used="onToggleUsed"
       />
     </main>
   </div>
@@ -17,6 +19,7 @@ import ChampionSelector from "../components/ChampionSelector.vue";
 import type { Champion, Match } from "../types/index";
 import { fetchAllChampions } from "../utils/championService";
 import { championUsageStore } from "../stores/championUsage";
+import { storageUtils } from "../utils/storage";
 
 const allChampions = ref<Champion[]>([]);
 const loading = ref(true);
@@ -58,6 +61,31 @@ onMounted(async () => {
 
 const onSelect = (champion: Champion) => {
   championUsageStore.markUsed(champion.id);
+};
+
+const onToggleUsed = (champion: Champion) => {
+  const id = champion.id;
+  championUsageStore.markUnused(id);
+
+  const state = storageUtils.loadTournament();
+  if (state && state.matches) {
+    let changed = false;
+    for (const m of state.matches) {
+      if (m.champion1 === id) {
+        m.champion1 = null;
+        changed = true;
+      }
+      if (m.champion2 === id) {
+        m.champion2 = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      storageUtils.saveTournament(state);
+      tournamentMatches.value = state.matches;
+      championUsageStore.syncFromMatches(state.matches);
+    }
+  }
 };
 </script>
 
