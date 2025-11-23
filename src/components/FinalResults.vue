@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { draftStore } from "../stores/draftStore";
 import ChampionCard from "./ChampionCard.vue";
-import RevealCard from "./RevealCard.vue";
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
+import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
-import gsap from "gsap";
 
 const store = draftStore;
 const championsPool = computed(() => draftStore.availableChampions.value || []);
@@ -25,33 +23,7 @@ function resolvePickToChampion(pick: any) {
 }
 const router = useRouter();
 
-const props = defineProps<{
-  winnerName?: string | null;
-  winnerChamps?: { id: string; name: string; imageUrl?: string }[] | null;
-  matchDetails?: {
-    matchId: string;
-    round: number;
-    opponentName: string;
-    winnerChampion: { id: string; name: string; imageUrl?: string } | null;
-    opponentChampion: { id: string; name: string; imageUrl?: string } | null;
-    result: string;
-    status: string;
-  }[];
-  winnerStats?: {
-    wins: number;
-    losses: number;
-    matches: number;
-    uniqueOpponents: number;
-  } | null;
-}>();
-
-const winnerStats = computed(
-  () =>
-    props.winnerStats ?? { wins: 0, losses: 0, matches: 0, uniqueOpponents: 0 }
-);
-
-// safe default for match details so template can iterate without guards
-const safeMatchDetails = computed(() => props.matchDetails ?? []);
+// component displays final draft picks; it does not consume external props now
 
 const selected = ref<{ playerId: string; champId: string } | null>(null);
 const pendingSwap = ref<{
@@ -164,125 +136,7 @@ function goHome() {
   router.push({ path: "/" });
 }
 
-const winnerTitleRef = ref<HTMLElement | null>(null);
-const revealContainerRef = ref<HTMLElement | null>(null);
-
-// winnerChamps is provided by the page (FinalPage) as an array of champion objects
-const safeWinnerChamps = computed(() => props.winnerChamps ?? []);
-
-const currentIndex = ref(0);
-const AUTO_ADVANCE_MS = 1500;
-const RESUME_AFTER_MS = 4000;
-let autoTimer: number | null = null;
-let resumeTimer: number | null = null;
-
-function startAutoAdvance() {
-  stopAutoAdvance();
-  const len = safeWinnerChamps.value.length;
-  if (len <= 1) return;
-  autoTimer = window.setInterval(() => {
-    currentIndex.value =
-      (currentIndex.value + 1) % safeWinnerChamps.value.length;
-  }, AUTO_ADVANCE_MS) as unknown as number;
-}
-
-function stopAutoAdvance() {
-  if (autoTimer !== null) {
-    clearInterval(autoTimer);
-    autoTimer = null;
-  }
-}
-
-function scheduleResume() {
-  if (resumeTimer !== null) {
-    clearTimeout(resumeTimer);
-  }
-  resumeTimer = window.setTimeout(() => {
-    startAutoAdvance();
-    resumeTimer = null;
-  }, RESUME_AFTER_MS) as unknown as number;
-}
-
-function userInteracted() {
-  stopAutoAdvance();
-  scheduleResume();
-}
-
-function nextChampion() {
-  if (currentIndex.value < safeWinnerChamps.value.length - 1)
-    currentIndex.value++;
-  userInteracted();
-}
-function prevChampion() {
-  if (currentIndex.value > 0) currentIndex.value--;
-  userInteracted();
-}
-
-watch(
-  () => props.winnerName,
-  async (name) => {
-    if (name) {
-      currentIndex.value = 0;
-      await nextTick();
-      try {
-        if (winnerTitleRef.value) {
-          gsap.fromTo(
-            winnerTitleRef.value,
-            { scale: 0.8, opacity: 0 },
-            { scale: 1, opacity: 1, duration: 0.6, ease: "back.out(1.7)" }
-          );
-        }
-        if (revealContainerRef.value) {
-          gsap.fromTo(
-            revealContainerRef.value,
-            { y: 30, opacity: 0 },
-            { y: 0, opacity: 1, duration: 0.6, ease: "power3.out" }
-          );
-        }
-      } catch (e) {
-        // ignore
-      }
-    }
-  },
-  { immediate: true }
-);
-
-watch(currentIndex, async () => {
-  await nextTick();
-  try {
-    if (revealContainerRef.value) {
-      gsap.fromTo(
-        revealContainerRef.value,
-        { scale: 0.96, opacity: 0 },
-        { scale: 1, opacity: 1, duration: 0.45, ease: "power2.out" }
-      );
-    }
-  } catch (e) {
-    // ignore
-  }
-});
-
-watch(safeWinnerChamps, () => {
-  currentIndex.value = 0;
-  startAutoAdvance();
-});
-
-onMounted(() => {
-  if (props.winnerName) startAutoAdvance();
-});
-
-onUnmounted(() => {
-  stopAutoAdvance();
-  if (resumeTimer !== null) {
-    clearTimeout(resumeTimer);
-    resumeTimer = null;
-  }
-});
-
-function setIndex(idx: number) {
-  currentIndex.value = idx;
-  userInteracted();
-}
+// carousel/navigation removed from this component — navigation helpers unused
 </script>
 
 <template>
